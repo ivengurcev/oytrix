@@ -1,5 +1,7 @@
 add_library(oytrix-core STATIC
 	src/version.cpp
+	src/http.cpp
+	src/matrix.cpp
 )
 
 target_include_directories(oytrix-core PUBLIC
@@ -7,7 +9,8 @@ target_include_directories(oytrix-core PUBLIC
 )
 
 find_package(CURL REQUIRED)
-
+find_package(Boost REQUIRED COMPONENTS json)
 target_link_libraries(oytrix-core PRIVATE
 	CURL::libcurl
+	Boost::json
 )

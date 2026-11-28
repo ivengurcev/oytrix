@@ -1,5 +1,15 @@
-
 #include <string>
+
 namespace oytrix {
-	void httpGet(const std::string& url);
+
+	struct HttpResponse {
+		long status;
+		std::string body;
+	};
+	
+	HttpResponse httpGet(const std::string& url);
+	HttpResponse httpPost(
+		const std::string& url,
+		const std::string& body
+	);
 }
