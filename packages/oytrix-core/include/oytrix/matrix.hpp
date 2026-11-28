@@ -16,4 +16,7 @@ namespace oytrix {
 		const std::string& username,
 		const std::string& password
 	);
+	std::vector<std::string> getJoinedRooms(const Session& session);
+	std::string createRoom(const Session& session, const std::string& name);
+	std::string getRoomName(const Session& session, const std::string& roomId);
 }

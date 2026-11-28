@@ -6,6 +6,12 @@
 #include <string>
 #include <utility>
 namespace {
+	enum class HttpMethod {
+		Get,
+		Post,
+		Put
+	};
+	
 	std::size_t writeCallback(
 		char* data, 
 		std::size_t size,
@@ -46,18 +52,30 @@ namespace {
 		static CurlRuntime runtime;
 	}
 
-	oytrix::HttpResponse httpRequest(const std::string &url, const std::string* postBody) {
+	oytrix::HttpResponse httpRequest(
+		HttpMethod method,
+		const std::string &url, 
+		const std::string* requestBody, 
+		const oytrix::HttpHeaders &userHeaders
+	) {
 		ensureCurlInitialized();
-
+		if((method == HttpMethod::Post or method == HttpMethod::Put) and requestBody == nullptr) {
+			throw std::runtime_error{"body required"};
+		}
 		std::string body;
 		std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers(
-			curl_slist_append(nullptr, "Content-Type: application/json"),
+			nullptr,
 			curl_slist_free_all
 		);
-
-		if(!headers) {
-			throw std::runtime_error{"Failed to create HTTP headers"};
-		}
+		auto appendHeader = [&headers](const char* value) {
+			auto* updated = curl_slist_append(headers.get(), value);
+			if(!updated) {
+				throw std::runtime_error{"Failed to append HTTP header"};
+			}
+			if(!headers) {
+				headers.reset(updated);
+			}
+		};
 
 		std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
 
@@ -65,8 +83,17 @@ namespace {
 			throw std::runtime_error{"не могу создать curl"};
 		}
 
-		if(postBody != nullptr) {
-			checkCurl(curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, postBody->c_str()));
+		if(method == HttpMethod::Post or method == HttpMethod::Put) {
+			if(method == HttpMethod::Put) {
+				checkCurl(curl_easy_setopt(curl.get(), CURLOPT_CUSTOMREQUEST, "PUT"));
+			}
+			checkCurl(curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, requestBody->c_str()));
+			appendHeader("Content-Type: application/json");			
+		}
+        for(const auto& uHeader: userHeaders) {
+			appendHeader(uHeader.c_str());
+		}
+		if(headers){
 			checkCurl(curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get()));
 		}
 		checkCurl(curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str()));
@@ -86,9 +113,12 @@ namespace {
 	}
 }
 
-oytrix::HttpResponse oytrix::httpGet(const std::string &url) {
-	return httpRequest(url, nullptr);
+oytrix::HttpResponse oytrix::httpGet(const std::string &url, const HttpHeaders& headers) {
+	return httpRequest(HttpMethod::Get, url, nullptr, headers);
 }
-oytrix::HttpResponse oytrix::httpPost(const std::string &url, const std::string &body) {
-	return httpRequest(url, &body);
+oytrix::HttpResponse oytrix::httpPost(const std::string &url, const std::string &body, const HttpHeaders& headers) {
+	return httpRequest(HttpMethod::Post, url, &body, headers);
+}
+oytrix::HttpResponse oytrix::httpPut(const std::string &url, const std::string &body, const HttpHeaders& headers) {
+	return httpRequest(HttpMethod::Put, url, &body, headers);
 }
