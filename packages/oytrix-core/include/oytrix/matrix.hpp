@@ -15,6 +15,16 @@ namespace oytrix {
 		std::string body;
 		std::int64_t timestamp;
 	};
+	struct RoomUpdate {
+		std::string roomId;
+		std::vector<Message> messages;
+	};
+	struct SyncResult {
+		std::string nextBatch;
+		std::vector<RoomUpdate> rooms;
+	};
+
+
 	std::vector<std::string> getServerVersions(
 		const std::string& homeserver
 	);
@@ -37,4 +47,5 @@ namespace oytrix {
 		const std::string& roomId,
 		int limit = 20
 	);
+	SyncResult sync(const Session& session, const std::string& since = {});
 }

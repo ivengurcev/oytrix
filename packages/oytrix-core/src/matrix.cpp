@@ -1,14 +1,14 @@
-#include <boost/json/value_to.hpp>
 #include <oytrix/matrix.hpp>
 #include <oytrix/http.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <utility>
 #include <boost/json.hpp>
 
 namespace {
 	constexpr char MATRIX_API_PREFIX[] = "/_matrix/client/v3";
-	oytrix::HttpResponse ensureOk(const oytrix::HttpResponse response) {
+	oytrix::HttpResponse ensureOk(oytrix::HttpResponse response) {
 		if(response.status != 200) {
 			throw std::runtime_error{"HTTP error: " + std::to_string(response.status)};
 		}
@@ -16,6 +16,50 @@ namespace {
 	}
 	std::vector<std::string> authHeaders(const oytrix::Session& session) {
 		return {"Authorization: Bearer " + session.accessToken};
+	}
+
+	std::vector<oytrix::Message> extractEvents(const boost::json::array& events) {
+		std::vector<oytrix::Message> result;
+		for(const auto& event: events) {
+			const auto& eventData = event.as_object();
+			if(eventData.at("type").as_string() != "m.room.message") {
+				continue;
+			}
+			const auto& content = eventData.at("content").as_object();
+			if (!content.contains("msgtype")
+				or content.at("msgtype").as_string() != "m.text"
+				or !content.contains("body")
+			) {
+				continue;
+			}
+			result.push_back({
+				.eventId = boost::json::value_to<std::string>(eventData.at("event_id")),
+				.sender = boost::json::value_to<std::string>(eventData.at("sender")),
+				.body = boost::json::value_to<std::string>(content.at("body")),
+				.timestamp = eventData.at("origin_server_ts").as_int64()
+			});
+		}
+		return result;
+	}
+	
+	void extractMessages(
+		std::vector<oytrix::RoomUpdate>& messages,  
+		const boost::json::object& roomTypeNode
+	) {
+
+		for(const auto& roomEntry: roomTypeNode) {
+			auto roomId = roomEntry.key();
+			const auto& roomData = roomEntry.value();
+			const auto& roomDataObject = roomData.as_object();
+			if(roomDataObject.contains("timeline")) {
+				const auto& events = roomDataObject.at("timeline")
+					.as_object().at("events").as_array();
+				messages.push_back({
+					.roomId = roomId,
+					.messages = extractEvents(events)
+				});
+			}
+		}
 	}
 }
 
@@ -105,6 +149,7 @@ std::string oytrix::sendMessage(
 	auto json = boost::json::parse(answer.body);
 	return boost::json::value_to<std::string>(json.as_object().at("event_id"));
 }
+
 std::vector<oytrix::Message> oytrix::getMessages(
 	const Session &session, 
 	const std::string &roomId,
@@ -117,20 +162,30 @@ std::vector<oytrix::Message> oytrix::getMessages(
 	));
 	auto json = boost::json::parse(answer.body);
 	const auto& events = json.as_object().at("chunk").as_array();
-	
-	std::vector<oytrix::Message> result;
-	for(const auto& event: events) {
-		const auto& eventData = event.as_object();
-		if(eventData.at("type").as_string() != "m.room.message") {
-			continue;
+	return extractEvents(events);
+}
+
+oytrix::SyncResult oytrix::sync(const Session &session, const std::string& since) {
+
+	auto answer = ensureOk(oytrix::httpGet(
+		session.homeserver + MATRIX_API_PREFIX + "/sync" 
+			+ (since != "" ? ("?since=" + since + "&timeout=5000") : "") ,
+		authHeaders(session)
+	));
+	std::vector<oytrix::RoomUpdate> rooms;
+	auto json = boost::json::parse(answer.body);
+    const auto& jsonData = json.as_object();	
+	if(jsonData.contains("rooms")) {
+		const auto& roomsObject = jsonData.at("rooms").as_object();
+
+		if(roomsObject.contains("join")) {
+			const auto& joinObject = roomsObject.at("join").as_object();
+			extractMessages(rooms, joinObject);
 		}
-		const auto& content = eventData.at("content").as_object();
-		result.push_back({
-			.eventId = boost::json::value_to<std::string>(eventData.at("event_id")),
-			.sender = boost::json::value_to<std::string>(eventData.at("sender")),
-			.body = boost::json::value_to<std::string>(content.at("body")),
-			.timestamp = eventData.at("origin_server_ts").as_int64()
-		});
 	}
-	return result;
+	
+	return {
+		.nextBatch = boost::json::value_to<std::string>(jsonData.at("next_batch")),
+		.rooms = std::move(rooms)
+	};
 }
