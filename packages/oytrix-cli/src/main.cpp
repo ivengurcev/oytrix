@@ -22,8 +22,21 @@ int main() {
 		//std::cout << "Created room: " << roomId << '\n';
 
 		auto rooms = oytrix::getJoinedRooms(session);
-		for (const auto& room : rooms) {
-			std::cout << oytrix::getRoomName(session, room) << '\n';
+
+		if (!rooms.empty()) {
+			auto roomId = rooms.front();
+			auto eventId = oytrix::sendMessage(
+				session,
+				roomId,
+				"test-001",
+				"Hello from Oytrix!"
+			);
+
+			std::cout << "Sent: " << eventId << '\n';
+			for (const auto& message : oytrix::getMessages(session, roomId)) {
+				std::cout << message.sender << ": "
+						  << message.body << '\n';
+			}
 		}
 
 
