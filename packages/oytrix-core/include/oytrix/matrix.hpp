@@ -1,5 +1,6 @@
-
+#pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 namespace oytrix {
@@ -17,13 +18,17 @@ namespace oytrix {
 	};
 	struct RoomUpdate {
 		std::string roomId;
+		std::optional<std::string> name;
 		std::vector<Message> messages;
 	};
 	struct SyncResult {
 		std::string nextBatch;
 		std::vector<RoomUpdate> rooms;
 	};
-
+	struct Room {
+		std::string roomId;
+		std::string name;
+	};
 
 	std::vector<std::string> getServerVersions(
 		const std::string& homeserver
@@ -48,4 +53,9 @@ namespace oytrix {
 		int limit = 20
 	);
 	SyncResult sync(const Session& session, const std::string& since = {});
+	void inviteUser(
+		const Session& session,
+		const std::string& roomId,
+		const std::string& userId
+	);
 }

@@ -2,6 +2,7 @@ add_library(oytrix-core STATIC
 	src/version.cpp
 	src/http.cpp
 	src/matrix.cpp
+	src/client.cpp
 )
 
 target_include_directories(oytrix-core PUBLIC

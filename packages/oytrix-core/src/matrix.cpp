@@ -1,3 +1,4 @@
+#include <optional>
 #include <oytrix/matrix.hpp>
 #include <oytrix/http.hpp>
 #include <stdexcept>
@@ -8,6 +9,12 @@
 
 namespace {
 	constexpr char MATRIX_API_PREFIX[] = "/_matrix/client/v3";
+
+	struct SyncEvents {
+		std::vector<oytrix::Message> messages;
+		std::optional<std::string> roomName;
+	};
+
 	oytrix::HttpResponse ensureOk(oytrix::HttpResponse response) {
 		if(response.status != 200) {
 			throw std::runtime_error{"HTTP error: " + std::to_string(response.status)};
@@ -18,26 +25,33 @@ namespace {
 		return {"Authorization: Bearer " + session.accessToken};
 	}
 
-	std::vector<oytrix::Message> extractEvents(const boost::json::array& events) {
-		std::vector<oytrix::Message> result;
+	SyncEvents extractEvents(const boost::json::array& events) {
+		// std::vector<oytrix::Message> result;
+		SyncEvents result;
 		for(const auto& event: events) {
 			const auto& eventData = event.as_object();
-			if(eventData.at("type").as_string() != "m.room.message") {
-				continue;
+			const auto& eventType = eventData.at("type").as_string();
+			if(eventType == "m.room.message") {
+				const auto& content = eventData.at("content").as_object();
+				if (!content.contains("msgtype")
+					or content.at("msgtype").as_string() != "m.text" 
+					or !content.contains("body")
+				) {
+					continue;
+				}
+				result.messages.push_back({
+					.eventId = boost::json::value_to<std::string>(eventData.at("event_id")),
+					.sender = boost::json::value_to<std::string>(eventData.at("sender")),
+					.body = boost::json::value_to<std::string>(content.at("body")),
+					.timestamp = eventData.at("origin_server_ts").as_int64()
+				});
+			} else if (eventType == "m.room.name") {
+				const auto& content = eventData.at("content").as_object();
+				if (!content.contains("name")) {
+					continue;
+				}
+				result.roomName = boost::json::value_to<std::string>(content.at("name"));
 			}
-			const auto& content = eventData.at("content").as_object();
-			if (!content.contains("msgtype")
-				or content.at("msgtype").as_string() != "m.text"
-				or !content.contains("body")
-			) {
-				continue;
-			}
-			result.push_back({
-				.eventId = boost::json::value_to<std::string>(eventData.at("event_id")),
-				.sender = boost::json::value_to<std::string>(eventData.at("sender")),
-				.body = boost::json::value_to<std::string>(content.at("body")),
-				.timestamp = eventData.at("origin_server_ts").as_int64()
-			});
 		}
 		return result;
 	}
@@ -50,15 +64,28 @@ namespace {
 		for(const auto& roomEntry: roomTypeNode) {
 			auto roomId = roomEntry.key();
 			const auto& roomData = roomEntry.value();
-			const auto& roomDataObject = roomData.as_object();
+			const auto& roomDataObject = roomData.as_object();			
+			oytrix::RoomUpdate roomUpdate{
+				.roomId = roomId,
+			};
+			if(roomDataObject.contains("state")) {
+				const auto& stateNode = roomDataObject.at("state").as_object();
+				if(stateNode.contains("events")) {
+					const auto& stateEventNode = stateNode.at("events").as_array();
+					auto stateEvents = extractEvents(stateEventNode);
+					roomUpdate.name = std::move(stateEvents.roomName);
+				}
+			}
 			if(roomDataObject.contains("timeline")) {
 				const auto& events = roomDataObject.at("timeline")
 					.as_object().at("events").as_array();
-				messages.push_back({
-					.roomId = roomId,
-					.messages = extractEvents(events)
-				});
+				auto syncEvents = extractEvents(events);
+				if(syncEvents.roomName) {
+					roomUpdate.name = std::move(syncEvents.roomName);
+				}
+				roomUpdate.messages = std::move(syncEvents.messages);
 			}
+			messages.push_back(std::move(roomUpdate));
 		}
 	}
 }
@@ -162,7 +189,8 @@ std::vector<oytrix::Message> oytrix::getMessages(
 	));
 	auto json = boost::json::parse(answer.body);
 	const auto& events = json.as_object().at("chunk").as_array();
-	return extractEvents(events);
+	auto syncEvents = extractEvents(events);
+	return syncEvents.messages;
 }
 
 oytrix::SyncResult oytrix::sync(const Session &session, const std::string& since) {
@@ -188,4 +216,19 @@ oytrix::SyncResult oytrix::sync(const Session &session, const std::string& since
 		.nextBatch = boost::json::value_to<std::string>(jsonData.at("next_batch")),
 		.rooms = std::move(rooms)
 	};
+}
+
+void oytrix::inviteUser(
+		const Session &session, 
+		const std::string &roomId, 
+		const std::string &userId
+) {
+	boost::json::object queryData{{"user_id", userId}};
+	auto queryBody = boost::json::serialize(queryData);
+	auto answer = ensureOk(oytrix::httpPost(
+		session.homeserver + MATRIX_API_PREFIX + "/rooms/" + roomId 
+			+ "/invite",
+		queryBody,
+		authHeaders(session)
+	));
 }

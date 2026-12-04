@@ -1,3 +1,4 @@
+#include "oytrix/client.hpp"
 #include <exception>
 #include <iostream>
 #include <oytrix/version.hpp>
@@ -18,55 +19,25 @@ int main() {
 
 		std::cout << "Login: " << session.userId << " Device: " << session.deviceId << '\n';
 		
-		//auto roomId = oytrix::createRoom(session, "Oytrix Test");
-		//std::cout << "Created room: " << roomId << '\n';
+		oytrix::OytrixClient client{session};
+		client.startSync();
 
-		auto rooms = oytrix::getJoinedRooms(session);
-        auto initial = oytrix::sync(session);
+		std::string command;
 
-		std::cout << "Initial sync: " << initial.nextBatch << '\n';
+		while (std::getline(std::cin, command)) {
+			if (command == "/quit") {
+				break;
+			}
 
-		for (const auto& room : initial.rooms) {
-			std::cout << "Room: " << room.roomId << '\n';
-
-			for (const auto& message : room.messages) {
-				std::cout << message.sender << ": "
-						  << message.body << '\n';
+			if (command == "/history") {
+				// for (const auto& message : client.getMessages()) {
+				// 	std::cout << message.sender << ": "
+				// 			  << message.body << '\n';
+				// }
 			}
 		}
-		oytrix::sendMessage(
-			session,
-			initial.rooms.front().roomId,
-			"sync-test-001",
-			"Incremental sync test"
-		);
-		auto update = oytrix::sync(session, initial.nextBatch);
 
-		std::cout << "Incremental sync: " << update.nextBatch << '\n';
-
-		for (const auto& room : update.rooms) {
-			std::cout << "Room: " << room.roomId << '\n';
-
-			for (const auto& message : room.messages) {
-				std::cout << message.sender << ": "
-						  << message.body << '\n';
-			}
-		}
-		// if (!rooms.empty()) {
-		// 	auto roomId = rooms.front();
-		// 	auto eventId = oytrix::sendMessage(
-		// 		session,
-		// 		roomId,
-		// 		"test-001",
-		// 		"Hello from Oytrix!"
-		// 	);
-		//
-		// 	std::cout << "Sent: " << eventId << '\n';
-		// 	for (const auto& message : oytrix::getMessages(session, roomId)) {
-		// 		std::cout << message.sender << ": "
-		// 				  << message.body << '\n';
-		// 	}
-		// }
+		client.stopSync();
 
 
 	} catch (const std::exception& e) {
