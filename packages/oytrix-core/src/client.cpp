@@ -22,22 +22,32 @@ void oytrix::OytrixClient::syncLoop(std::stop_token stop) {
 	try {
 		while (!stop.stop_requested()) {
 			syncResult = oytrix::sync(session_, nextBatch_);
-			std::lock_guard lock{stateMutex_};
-			for (const auto& room : syncResult.rooms) {
-				// messages_[room.roomId] = room.messages; 
-				auto& messages = messages_[room.roomId];
-				messages.insert(
-					messages.end(),
-					room.messages.begin(),
-					room.messages.end()
-				);
-				auto& curRoom = rooms_[room.roomId];
-				curRoom.roomId = room.roomId;
-				if(room.name) {
-					curRoom.name = *room.name;
+			{
+				std::lock_guard lock{stateMutex_};
+				for (const auto& room : syncResult.rooms) {
+					// messages_[room.roomId] = room.messages; 
+					auto& messages = messages_[room.roomId];
+					messages.insert(
+						messages.end(),
+						room.messages.begin(),
+						room.messages.end()
+					);
+					auto& curRoom = rooms_[room.roomId];
+					curRoom.roomId = room.roomId;
+					if(room.name) {
+						curRoom.name = *room.name;
+					}
 				}
 			}
+			const bool isInitialSync = nextBatch_.empty();
 			nextBatch_ = syncResult.nextBatch;
+			if(!isInitialSync and messageCallback_) {//
+				for(const auto& room: syncResult.rooms) {
+					for(const auto& message: room.messages) {
+						messageCallback_(room.roomId, message);
+					}
+				}	
+			}
 		}
 	} catch (const std::exception& e) {
 		std::cerr << "Error: " << e.what() << '\n';
@@ -98,4 +108,7 @@ std::string oytrix::OytrixClient::sendMessage(
 			std::to_string(timestamp), 
 			message
 	);
+}
+void oytrix::OytrixClient::setMessageCallback(MessageCallback callback) {
+	messageCallback_ = std::move(callback);
 }
