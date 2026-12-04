@@ -1,6 +1,8 @@
 #include "oytrix/matrix.hpp"
+#include <chrono>
 #include <iostream>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <oytrix/client.hpp>
@@ -20,9 +22,20 @@ void oytrix::OytrixClient::syncLoop(std::stop_token stop) {
 	try {
 		while (!stop.stop_requested()) {
 			syncResult = oytrix::sync(session_, nextBatch_);
-			std::lock_guard lock{messagesMutex_};
+			std::lock_guard lock{stateMutex_};
 			for (const auto& room : syncResult.rooms) {
-				messages_[room.roomId] = room.messages; 
+				// messages_[room.roomId] = room.messages; 
+				auto& messages = messages_[room.roomId];
+				messages.insert(
+					messages.end(),
+					room.messages.begin(),
+					room.messages.end()
+				);
+				auto& curRoom = rooms_[room.roomId];
+				curRoom.roomId = room.roomId;
+				if(room.name) {
+					curRoom.name = *room.name;
+				}
 			}
 			nextBatch_ = syncResult.nextBatch;
 		}
@@ -48,18 +61,41 @@ void oytrix::OytrixClient::stopSync() {
 	}
 }
 
-// std::unordered_map<std::string, std::vector<oytrix::Message>> oytrix::OytrixClient::getMessages() const {
-// 	std::lock_guard lock(messagesMutex_);
-// 	return messages_;
-// }
 std::vector<oytrix::Message> oytrix::OytrixClient::getMessages(
 	const std::string& roomId
 ) const {
-	std::lock_guard lock(messagesMutex_);
-
+	std::lock_guard lock(stateMutex_);
+	
 	auto it = messages_.find(roomId);
+
 	if(it != messages_.end()) {
-		return it->second;
+		return it->second;	
 	}
 	return {};
+}
+
+std::vector<oytrix::Room> oytrix::OytrixClient::getRooms() const {
+	std::lock_guard lock(stateMutex_);
+
+	std::vector<oytrix::Room> result;
+	result.reserve(rooms_.size());
+	for(const auto& [roomId, room]: rooms_) {
+		result.push_back(room);	
+	}
+	return result;
+}
+std::string oytrix::OytrixClient::sendMessage(
+	const std::string& roomId, 
+	const std::string &message
+) const {
+	auto timestamp = std::chrono::system_clock::now()
+			.time_since_epoch()
+			.count();
+
+	return oytrix::sendMessage(
+			session_, 
+			roomId, 
+			std::to_string(timestamp), 
+			message
+	);
 }

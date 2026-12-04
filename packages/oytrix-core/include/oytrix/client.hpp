@@ -18,9 +18,13 @@ namespace oytrix {
 			const std::string& roomId
 		) const;
 		std::vector<Room> getRooms() const;
+		std::string sendMessage(
+			const std::string& roomId,
+			const std::string& message
+		) const;
 	private:
 		Session session_;
-		mutable std::mutex messagesMutex_;
+		mutable std::mutex stateMutex_;
 		std::unordered_map<std::string, std::vector<Message>> messages_;
 		std::string nextBatch_;
 		std::unordered_map<std::string, Room> rooms_;
