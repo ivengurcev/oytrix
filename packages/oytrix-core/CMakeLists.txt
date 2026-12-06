@@ -3,6 +3,7 @@ add_library(oytrix-core STATIC
 	src/http.cpp
 	src/matrix.cpp
 	src/client.cpp
+	src/session.cpp
 )
 
 target_include_directories(oytrix-core PUBLIC

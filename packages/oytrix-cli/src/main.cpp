@@ -1,6 +1,9 @@
 #include "oytrix/client.hpp"
+#include "oytrix/session.hpp"
+#include "settings.hpp"
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 #include <oytrix/version.hpp>
@@ -37,6 +40,14 @@ int main() {
 			"oytrixtest"
 		);
 
+		auto settingsPath = getSettingsPath();
+
+		const std::filesystem::path lastUserSessionPath = settingsPath / "last_user.json";
+		oytrix::saveSession(lastUserSessionPath, session);
+		
+		auto lastUserSession = oytrix::loadSession(lastUserSessionPath);
+
+		std::cout << "LastLogin: " << lastUserSession.userId << " Device: " << lastUserSession.deviceId << '\n';
 		std::cout << "Login: " << session.userId << " Device: " << session.deviceId << '\n';
 		std::mutex currentRoomMutex;
 		std::string currentRoom;
